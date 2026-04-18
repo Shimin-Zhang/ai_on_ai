@@ -171,3 +171,59 @@ reasoning_effort = "extreme"
             project_config_path=project_toml,
             user_config_path=None,
         )
+
+
+def test_bad_reasoning_effort_at_top_level_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    conv = _write(tmp_path, "c.md", "# user\nHi")
+    with pytest.raises(ConfigError, match="reasoning_effort"):
+        resolve_config(
+            conversation_path=conv,
+            cli_models=["a/b"],
+            out_dir=tmp_path / "runs",
+            temperature=0.0,
+            max_tokens=4096,
+            concurrency=5,
+            retries=3,
+            reasoning_effort="bogus",  # type: ignore[arg-type]
+            reasoning_max_tokens=None,
+            project_config_path=None,
+            user_config_path=None,
+        )
+
+
+def test_malformed_toml_raises_config_error_with_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    bad_toml = _write(tmp_path, "bench.toml", "this is = not valid = toml\n[[[[\n")
+    conv = _write(tmp_path, "c.md", "# user\nHi")
+    with pytest.raises(ConfigError, match="malformed TOML"):
+        resolve_config(
+            conversation_path=conv,
+            cli_models=["a/b"],
+            out_dir=tmp_path / "runs",
+            temperature=0.0,
+            max_tokens=4096,
+            concurrency=5,
+            retries=3,
+            reasoning_effort="off",
+            reasoning_max_tokens=None,
+            project_config_path=bad_toml,
+            user_config_path=None,
+        )
+    # Path should be in the error message
+    try:
+        resolve_config(
+            conversation_path=conv,
+            cli_models=["a/b"],
+            out_dir=tmp_path / "runs",
+            temperature=0.0,
+            max_tokens=4096,
+            concurrency=5,
+            retries=3,
+            reasoning_effort="off",
+            reasoning_max_tokens=None,
+            project_config_path=bad_toml,
+            user_config_path=None,
+        )
+    except ConfigError as e:
+        assert "bench.toml" in str(e)

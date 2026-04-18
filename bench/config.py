@@ -42,8 +42,11 @@ class RunConfig:
 def _load_toml(path: Path | None) -> dict:
     if path is None or not path.exists():
         return {}
-    with path.open("rb") as f:
-        return tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"malformed TOML in {path}: {e}") from e
 
 
 def _validate_effort(value: str, where: str) -> ReasoningEffort:
@@ -72,6 +75,8 @@ def resolve_config(
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise ConfigError("OPENROUTER_API_KEY environment variable is required")
+
+    reasoning_effort = _validate_effort(reasoning_effort, "top-level parameter")
 
     user_cfg = _load_toml(user_config_path)
     project_cfg = _load_toml(project_config_path)
