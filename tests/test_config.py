@@ -192,6 +192,44 @@ def test_bad_reasoning_effort_at_top_level_raises(tmp_path: Path, monkeypatch: p
         )
 
 
+def test_retries_zero_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    conv = _write(tmp_path, "c.md", "# user\nHi")
+    with pytest.raises(ConfigError, match="retries"):
+        resolve_config(
+            conversation_path=conv,
+            cli_models=["a/b"],
+            out_dir=tmp_path / "runs",
+            temperature=0.0,
+            max_tokens=4096,
+            concurrency=5,
+            retries=0,
+            reasoning_effort="off",
+            reasoning_max_tokens=None,
+            project_config_path=None,
+            user_config_path=None,
+        )
+
+
+def test_concurrency_zero_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    conv = _write(tmp_path, "c.md", "# user\nHi")
+    with pytest.raises(ConfigError, match="concurrency"):
+        resolve_config(
+            conversation_path=conv,
+            cli_models=["a/b"],
+            out_dir=tmp_path / "runs",
+            temperature=0.0,
+            max_tokens=4096,
+            concurrency=0,
+            retries=3,
+            reasoning_effort="off",
+            reasoning_max_tokens=None,
+            project_config_path=None,
+            user_config_path=None,
+        )
+
+
 def test_malformed_toml_raises_config_error_with_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     bad_toml = _write(tmp_path, "bench.toml", "this is = not valid = toml\n[[[[\n")

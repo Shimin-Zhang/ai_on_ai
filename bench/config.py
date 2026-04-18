@@ -76,6 +76,11 @@ def resolve_config(
     if not api_key:
         raise ConfigError("OPENROUTER_API_KEY environment variable is required")
 
+    if concurrency < 1:
+        raise ConfigError(f"concurrency must be >= 1, got {concurrency}")
+    if retries < 1:
+        raise ConfigError(f"retries must be >= 1, got {retries}")
+
     reasoning_effort = _validate_effort(reasoning_effort, "top-level parameter")
 
     user_cfg = _load_toml(user_config_path)

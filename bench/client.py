@@ -7,8 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Awaitable
 
 import httpx
-from openai import AsyncOpenAI
-from openai import APIStatusError
+from openai import AsyncOpenAI, APIStatusError, APIConnectionError, APITimeoutError
 
 from bench.config import ModelConfig
 from bench.conversation import Conversation, Message
@@ -101,7 +100,14 @@ async def _call_once(
     req: dict[str, Any],
 ) -> dict[str, Any]:
     """Call the chat completions endpoint and return the parsed JSON dict."""
-    resp = await client.chat.completions.with_raw_response.create(**req)  # type: ignore[arg-type]
+    req = dict(req)
+    extra_body: dict[str, Any] = {}
+    if "reasoning" in req:
+        extra_body["reasoning"] = req.pop("reasoning")
+    resp = await client.chat.completions.with_raw_response.create(
+        **req,
+        extra_body=extra_body or None,
+    )
     return resp.parse().model_dump()
 
 
@@ -131,7 +137,7 @@ async def _run_one_turn(
             last_error = e
             if not _is_retryable_status(e.status_code):
                 raise
-        except (httpx.TimeoutException, httpx.ConnectError) as e:
+        except (APITimeoutError, APIConnectionError, httpx.TimeoutException, httpx.ConnectError) as e:
             last_error = e
         if attempt < retries - 1:
             await sleep(2 ** attempt)

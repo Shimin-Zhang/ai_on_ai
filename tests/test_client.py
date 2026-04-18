@@ -252,3 +252,77 @@ async def test_run_model_exhausts_retries_on_persistent_429(fixtures_dir: Path):
     )
     assert route.call_count == 3
     assert result.error is not None
+
+
+@respx.mock
+async def test_run_model_reasoning_effort_is_sent_as_extra_body(fixtures_dir: Path):
+    """Reasoning param must be routed through extra_body, not kwargs."""
+    body = json.loads((fixtures_dir / "openrouter" / "reasoning.json").read_text())
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=body)
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(reasoning_effort="high"),
+        conversation=conv,
+        retries=3,
+    )
+    assert route.called
+    assert result.error is None
+    # Verify the request body actually contained "reasoning" at the top level
+    sent_body = json.loads(route.calls.last.request.content)
+    assert "reasoning" in sent_body
+    assert sent_body["reasoning"] == {"effort": "high"}
+    # And the parsed response should carry reasoning through to the message
+    assistant = result.messages[-1]
+    assert assistant.role == "assistant"
+    assert assistant.reasoning is not None
+    assert len(assistant.reasoning) > 0
+    # Reasoning tokens should be captured in turn metadata
+    assert result.turns[0].reasoning_tokens == 120
+
+
+@respx.mock
+async def test_run_model_retries_on_timeout():
+    """httpx timeouts get wrapped by SDK into APITimeoutError — retry loop must catch."""
+    body_success = {
+        "id": "g",
+        "model": "test/model",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
+                     "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+    }
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        side_effect=[
+            httpx.ReadTimeout("too slow"),
+            httpx.Response(200, json=body_success),
+        ]
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,
+    )
+    assert route.call_count == 2
+    assert result.error is None
+
+
+@respx.mock
+async def test_run_model_exhausts_retries_on_persistent_timeout():
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        side_effect=httpx.ReadTimeout("too slow")
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,
+    )
+    assert route.call_count == 3
+    assert result.error is not None
