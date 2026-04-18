@@ -80,3 +80,19 @@ def parse(text: str) -> Conversation:
         raise ConversationError("no user turn found in conversation")
 
     return Conversation(messages=tuple(messages))
+
+
+def render(conv: Conversation) -> str:
+    """Render a Conversation back to markdown. Round-trippable with parse()."""
+    parts: list[str] = []
+    for msg in conv.messages:
+        if msg.role == "assistant" and msg.reasoning:
+            parts.append(f"# assistant (reasoning)\n{msg.reasoning}\n")
+        parts.append(f"# {msg.role}\n{msg.content}\n")
+    return "\n".join(parts).rstrip() + "\n"
+
+
+def render_with_error(conv: Conversation, error: str) -> str:
+    """Render conversation with a trailing `# error` block."""
+    body = render(conv).rstrip()
+    return f"{body}\n\n# error\n{error}\n"

@@ -130,3 +130,53 @@ def test_parse_normalizes_lone_cr_line_endings():
     conv = parse(text)
     assert conv.messages[0].content == "Just a line."
     assert "\r" not in conv.messages[0].content
+
+
+from bench.conversation import render
+
+
+def test_render_round_trip_simple(fixtures_dir: Path):
+    original = (fixtures_dir / "conversations" / "simple.md").read_text()
+    conv = parse(original)
+    rendered = render(conv)
+    reparsed = parse(rendered)
+    assert reparsed.messages == conv.messages
+
+
+def test_render_round_trip_with_priming(fixtures_dir: Path):
+    original = (fixtures_dir / "conversations" / "with-priming.md").read_text()
+    conv = parse(original)
+    rendered = render(conv)
+    reparsed = parse(rendered)
+    assert reparsed.messages == conv.messages
+
+
+def test_render_includes_reasoning_block():
+    conv = Conversation(messages=(
+        Message(role="user", content="Hi"),
+        Message(role="assistant", content="Hello!", reasoning="user greeted me"),
+    ))
+    rendered = render(conv)
+    assert "# assistant (reasoning)" in rendered
+    assert "user greeted me" in rendered
+    # reasoning appears BEFORE assistant content
+    assert rendered.index("# assistant (reasoning)") < rendered.index("# assistant\n")
+
+
+def test_render_skips_reasoning_block_when_none():
+    conv = Conversation(messages=(
+        Message(role="user", content="Hi"),
+        Message(role="assistant", content="Hello!"),
+    ))
+    rendered = render(conv)
+    assert "reasoning" not in rendered
+
+
+def test_render_with_error_block():
+    from bench.conversation import render_with_error
+    conv = Conversation(messages=(
+        Message(role="user", content="Hi"),
+    ))
+    rendered = render_with_error(conv, "Retries exhausted after 3 attempts: Timeout")
+    assert rendered.rstrip().endswith("Retries exhausted after 3 attempts: Timeout")
+    assert "# error" in rendered
