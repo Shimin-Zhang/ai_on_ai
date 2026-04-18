@@ -44,7 +44,7 @@ def parse_response(raw: dict[str, Any]) -> ParsedResponse:
     choice = raw["choices"][0]
     msg = choice["message"]
     content = msg.get("content") or ""
-    reasoning = msg.get("reasoning")
+    reasoning = msg.get("reasoning") or None
     finish = choice.get("finish_reason", "stop")
     usage = raw.get("usage", {})
     details = usage.get("completion_tokens_details", {})
