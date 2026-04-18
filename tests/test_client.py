@@ -1,11 +1,14 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
+from openai import AsyncOpenAI
 
-from bench.client import build_request, parse_response
+from bench.client import ModelResult, TurnMetadata, build_request, parse_response, run_model
 from bench.config import ModelConfig
-from bench.conversation import Message
+from bench.conversation import Conversation, Message
 
 
 def _model(**kwargs) -> ModelConfig:
@@ -111,3 +114,141 @@ def test_parse_response_null_content():
     parsed = parse_response(raw)
     assert parsed.content == ""
     assert parsed.empty is True
+
+
+def _make_client() -> AsyncOpenAI:
+    # max_retries=0 so our retry logic (not the SDK's) is what gets tested.
+    return AsyncOpenAI(
+        api_key="test-key",
+        base_url="https://openrouter.ai/api/v1",
+        max_retries=0,
+    )
+
+
+@respx.mock
+async def test_run_model_happy_path(fixtures_dir: Path):
+    body = json.loads((fixtures_dir / "openrouter" / "success.json").read_text())
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=body)
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result: ModelResult = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+    )
+    assert route.called
+    assert result.error is None
+    assert len(result.messages) == 2  # user + assistant
+    assert result.messages[1].content == "Hello!"
+    assert len(result.turns) == 1
+    assert result.turns[0].prompt_tokens == 10
+    assert result.totals["prompt_tokens"] == 10
+    assert result.totals["completion_tokens"] == 5
+    assert result.totals["cost_usd"] == pytest.approx(0.0001)
+
+
+@respx.mock
+async def test_run_model_multi_turn(fixtures_dir: Path):
+    body = json.loads((fixtures_dir / "openrouter" / "success.json").read_text())
+    respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=body)
+    )
+    conv = Conversation(messages=(
+        Message(role="user", content="First"),
+        Message(role="user", content="Second"),
+    ))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+    )
+    roles = [m.role for m in result.messages]
+    assert roles == ["user", "assistant", "user", "assistant"]
+    assert len(result.turns) == 2
+
+
+@respx.mock
+async def test_run_model_retries_on_429(fixtures_dir: Path):
+    body = json.loads((fixtures_dir / "openrouter" / "success.json").read_text())
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(429, json={"error": "rate limited"}),
+            httpx.Response(200, json=body),
+        ]
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,  # no real sleep in tests
+    )
+    assert route.call_count == 2
+    assert result.error is None
+
+
+@respx.mock
+async def test_run_model_does_not_retry_on_401(fixtures_dir: Path):
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        return_value=httpx.Response(401, json={"error": "unauthorized"})
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,
+    )
+    assert route.call_count == 1
+    assert result.error is not None
+    assert "401" in result.error or "unauthorized" in result.error.lower()
+
+
+@respx.mock
+async def test_run_model_partial_failure_preserves_completed_turns(fixtures_dir: Path):
+    body = json.loads((fixtures_dir / "openrouter" / "success.json").read_text())
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        side_effect=[
+            httpx.Response(200, json=body),  # turn 1 succeeds
+            httpx.Response(500, json={"error": "srv err"}),
+            httpx.Response(500, json={"error": "srv err"}),
+            httpx.Response(500, json={"error": "srv err"}),
+        ]
+    )
+    conv = Conversation(messages=(
+        Message(role="user", content="First"),
+        Message(role="user", content="Second"),
+    ))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,
+    )
+    assert result.error is not None
+    roles = [m.role for m in result.messages]
+    assert roles == ["user", "assistant", "user"]
+    assert len(result.turns) == 1
+
+
+@respx.mock
+async def test_run_model_exhausts_retries_on_persistent_429(fixtures_dir: Path):
+    route = respx.post("https://openrouter.ai/api/v1/chat/completions").mock(
+        return_value=httpx.Response(429, json={"error": "rate limited"})
+    )
+    conv = Conversation(messages=(Message(role="user", content="Hi"),))
+    result = await run_model(
+        client=_make_client(),
+        model=_model(),
+        conversation=conv,
+        retries=3,
+        _sleep=lambda s: None,
+    )
+    assert route.call_count == 3
+    assert result.error is not None
