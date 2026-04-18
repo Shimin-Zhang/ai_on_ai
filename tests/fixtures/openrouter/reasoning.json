@@ -1,0 +1,22 @@
+{
+  "id": "gen-456",
+  "model": "test/model",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "The answer is 42.",
+        "reasoning": "The user asked for the meaning of life. 42 is the canonical answer."
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 20,
+    "completion_tokens": 8,
+    "completion_tokens_details": {"reasoning_tokens": 120},
+    "total_tokens": 28,
+    "cost": 0.0005
+  }
+}
