@@ -78,3 +78,55 @@ def test_parse_rejects_empty():
 def test_parse_rejects_no_headings():
     with pytest.raises(ConversationError, match="no.*heading"):
         parse("just some text with no headings at all")
+
+
+def test_parse_ignores_role_headings_inside_code_fence():
+    # A fenced code block containing `# user` / `# system` must not split messages
+    text = (
+        "# user\n"
+        "Here's an example transcript:\n"
+        "\n"
+        "```\n"
+        "# system\n"
+        "you are helpful\n"
+        "# user\n"
+        "hi\n"
+        "```\n"
+        "\n"
+        "Can you write one like this?\n"
+    )
+    conv = parse(text)
+    assert len(conv.messages) == 1
+    assert conv.messages[0].role == "user"
+    assert "# system" in conv.messages[0].content
+    assert "# user\nhi" in conv.messages[0].content
+    assert "```" in conv.messages[0].content
+
+
+def test_parse_handles_language_tagged_fences():
+    text = (
+        "# user\n"
+        "Show me some code:\n"
+        "\n"
+        "```python\n"
+        "# user input handler\n"
+        "def f(): pass\n"
+        "```\n"
+    )
+    conv = parse(text)
+    assert len(conv.messages) == 1
+    assert "# user input handler" in conv.messages[0].content
+
+
+def test_parse_normalizes_crlf_line_endings():
+    text = "# user\r\nLine 1.\r\nLine 2.\r\n"
+    conv = parse(text)
+    assert conv.messages[0].content == "Line 1.\nLine 2."
+    assert "\r" not in conv.messages[0].content
+
+
+def test_parse_normalizes_lone_cr_line_endings():
+    text = "# user\rJust a line.\r"
+    conv = parse(text)
+    assert conv.messages[0].content == "Just a line."
+    assert "\r" not in conv.messages[0].content

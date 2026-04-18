@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 Role = Literal["system", "user", "assistant"]
 _VALID_ROLES: frozenset[str] = frozenset({"system", "user", "assistant"})
-_HEADING_RE = re.compile(r"^#\s+([^\n]+?)\s*$", re.MULTILINE)
+_HEADING_RE = re.compile(r"^#\s+([^\n]+?)\s*$")
 
 
 class ConversationError(ValueError):
@@ -23,18 +23,46 @@ class Message:
 
 @dataclass(frozen=True)
 class Conversation:
-    messages: tuple[Message, ...] = field(default_factory=tuple)
+    messages: tuple[Message, ...] = ()
 
 
 def parse(text: str) -> Conversation:
     """Parse markdown with top-level `# role` headings into a Conversation."""
-    matches = list(_HEADING_RE.finditer(text))
-    if not matches:
+    # Normalize line endings (handles CRLF and lone CR)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+
+    lines = text.split("\n")
+    in_fence = False
+
+    # Collect (role, [lines]) sections
+    sections: list[tuple[str, list[str]]] = []
+
+    for line in lines:
+        # Track code fence state
+        if line.startswith("```"):
+            in_fence = not in_fence
+            # This fence line belongs to the current section content
+            if sections:
+                sections[-1][1].append(line)
+            continue
+
+        if not in_fence:
+            m = _HEADING_RE.match(line)
+            if m:
+                raw_role = m.group(1).strip().lower()
+                sections.append((raw_role, []))
+                continue
+
+        # Regular content line (or a line inside a fence)
+        if sections:
+            sections[-1][1].append(line)
+        # Lines before any heading are ignored (or we could error — keep existing behaviour)
+
+    if not sections:
         raise ConversationError("no '# role' heading found in conversation file")
 
     messages: list[Message] = []
-    for i, m in enumerate(matches):
-        raw_role = m.group(1).strip().lower()
+    for i, (raw_role, content_lines) in enumerate(sections):
         if raw_role not in _VALID_ROLES:
             raise ConversationError(
                 f"unknown role '{raw_role}' at heading {i + 1}; "
@@ -44,9 +72,8 @@ def parse(text: str) -> Conversation:
             raise ConversationError(
                 "'# system' must be first heading if present"
             )
-        start = m.end()
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        content = text[start:end].strip("\n").rstrip()
+        # Reconstruct content: join lines, then strip leading/trailing blank lines
+        content = "\n".join(content_lines).strip("\n").rstrip()
         messages.append(Message(role=raw_role, content=content))
 
     if not any(m.role == "user" for m in messages):
