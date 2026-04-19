@@ -1,0 +1,33 @@
+# Project-local bench config.
+# This file is committed to the repo; it contains no secrets.
+# API key goes in .env (gitignored). See .env.example.
+#
+# Precedence: CLI --models  >  this file  >  ~/.config/bench/models.toml
+
+default_models = [
+    "z-ai/glm-5.1",
+    "x-ai/grok-4.20",
+    "deepseek/deepseek-v3.2",
+    "qwen/qwen3-max-thinking",
+    "google/gemini-3.1-pro-preview",
+    "google/gemini-2.5-flash",
+    "openai/gpt-5.4",
+    "minimax/minimax-m2.7",
+    "moonshotai/kimi-k2.5",
+    "anthropic/claude-opus-4.7",
+    "anthropic/claude-opus-4.6",
+]
+
+# Per-model overrides. Any field omitted inherits the CLI/global default.
+# Valid fields: temperature, max_tokens, reasoning_effort, reasoning_max_tokens
+# reasoning_effort: "off" | "low" | "medium" | "high"
+
+# Example: crank reasoning on a thinking-capable model.
+# [[models]]
+# id = "anthropic/claude-opus-4.7"
+# reasoning_effort = "high"
+
+# Example: give one model a lower temperature.
+# [[models]]
+# id = "openai/gpt-5"
+# temperature = 0.2

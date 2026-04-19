@@ -13,8 +13,14 @@ build/
 .venv/
 .python-version
 
+# Secrets
+.env
+
 # Run outputs
 runs/
+
+# Local smoke-test scratch files
+smoke-test.md
 
 # Editor
 .vscode/
